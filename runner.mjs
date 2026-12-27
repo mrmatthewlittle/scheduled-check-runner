@@ -1,0 +1,53 @@
+import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
+import {gzipSync,gunzipSync} from 'node:zlib';
+
+// The repository contains only generic code. Targets and encryption keys are secrets.
+try{
+  const targets=JSON.parse(process.env.CHECK_TARGETS||'null');
+  const key=Buffer.from(process.env.SNAPSHOT_KEY||'','base64url');
+  const repo=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN;
+  if(!Array.isArray(targets)||!targets.length||key.length!==32||!repo||!token)throw Error();
+  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'scheduled-check-runner','X-GitHub-Api-Version':'2022-11-28'};
+  const base='https://api.github.com/repos/'+repo;
+  let response=await fetch(base+'/releases/tags/current',{headers});
+  if(response.status===404){
+    response=await fetch(base+'/releases',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({tag_name:'current',name:'Current encrypted snapshot',body:'Authenticated encrypted data.',prerelease:true})});
+  }
+  if(!response.ok)throw Error();
+  const release=await response.json();
+  const assets=(release.assets||[]).filter(a=>/^snapshot-[ab]\.bin$/.test(a.name)).sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  let previous={history:[]};
+  for(const asset of assets){
+    try{
+      const r=await fetch(base+'/releases/assets/'+asset.id,{headers:{...headers,Accept:'application/octet-stream'}});
+      if(!r.ok)continue;
+      const bytes=Buffer.from(await r.arrayBuffer()),dec=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));
+      dec.setAuthTag(bytes.subarray(-16));
+      previous=JSON.parse(gunzipSync(Buffer.concat([dec.update(bytes.subarray(12,-16)),dec.final()])).toString());
+      break;
+    }catch{}
+  }
+  if(assets.length&&!previous.checkedAt)throw Error();
+  const checkedAt=Date.now();
+  const results=await Promise.all(targets.map(async t=>{
+    const start=Date.now();let status=0,ok=false,release='';
+    try{
+      const r=await fetch(t.url,{signal:AbortSignal.timeout(15000),headers:{'User-Agent':'Scheduled-Checks/1.0','Cache-Control':'no-cache'}});
+      status=r.status;ok=r.ok;
+      if(t.kind==='api'){const d=await r.json();ok=ok&&d.status==='ok';if(/^[a-f0-9]{40}$/.test(d.release?.commit||''))release=d.release.commit;}
+      else await r.body?.cancel();
+    }catch{ok=false;}
+    return {id:t.id,status,ok,ms:Date.now()-start,release};
+  }));
+  const history=[...(previous.history||[]),{at:checkedAt,results}].filter(x=>x.at>checkedAt-30*86400000);
+  const plain=gzipSync(Buffer.from(JSON.stringify({checkedAt,results,history})));
+  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+  const encrypted=Buffer.concat([iv,cipher.update(plain),cipher.final(),cipher.getAuthTag()]);
+  const name=assets[0]?.name==='snapshot-a.bin'?'snapshot-b.bin':'snapshot-a.bin';
+  const old=assets.find(a=>a.name===name);
+  if(old){const r=await fetch(base+'/releases/assets/'+old.id,{method:'DELETE',headers});if(!r.ok)throw Error();}
+  const upload=await fetch('https://uploads.github.com/repos/'+repo+'/releases/'+release.id+'/assets?name='+name,
+    {method:'POST',headers:{...headers,'Content-Type':'application/octet-stream'},body:encrypted});
+  if(!upload.ok)throw Error();
+  console.log('Encrypted snapshot published.');
+}catch{console.error('Scheduled check failed. Inspect configuration and service availability.');process.exitCode=1;}
