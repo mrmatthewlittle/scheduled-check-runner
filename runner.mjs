@@ -38,7 +38,8 @@ try{
     try{
       const r=await fetch(t.url,{signal:AbortSignal.timeout(15000),headers:{'User-Agent':'Scheduled-Checks/1.0','Cache-Control':'no-cache'}});
       status=r.status;ok=r.ok;
-      if(t.kind==='api'){const d=await r.json();ok=ok&&d.status==='ok';if(/^[a-f0-9]{40}$/.test(d.release?.commit||''))release=d.release.commit;}
+      if(t.kind==='protected-api'){const d=await r.json();ok=r.status===401&&d.error?.code==='unauthorized';}
+      else if(t.kind==='api'){const d=await r.json();ok=ok&&d.status==='ok';if(/^[a-f0-9]{40}$/.test(d.release?.commit||''))release=d.release.commit;}
       else await r.body?.cancel();
     }catch{ok=false;}
     return {id:t.id,status,ok,ms:Date.now()-start,release};
