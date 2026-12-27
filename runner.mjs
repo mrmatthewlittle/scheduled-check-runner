@@ -28,6 +28,10 @@ try{
     }catch{}
   }
   if(assets.length&&!previous.checkedAt)throw Error();
+  // Two staggered schedules reduce gaps when a GitHub schedule is delayed.
+  if(process.env.GITHUB_EVENT_NAME==='schedule'&&Date.now()-previous.checkedAt<270000){
+    console.log('A recent snapshot is already available.');process.exit(0);
+  }
   const checkedAt=Date.now();
   const results=await Promise.all(targets.map(async t=>{
     const start=Date.now();let status=0,ok=false,release='';

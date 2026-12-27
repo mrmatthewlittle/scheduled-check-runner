@@ -1,0 +1,21 @@
+name: Scheduled checks backup
+on:
+  schedule:
+    - cron: '2-57/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: scheduled-checks
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: node runner.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHECK_TARGETS: ${{ secrets.CHECK_TARGETS }}
+          SNAPSHOT_KEY: ${{ secrets.SNAPSHOT_KEY }}
