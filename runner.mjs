@@ -39,7 +39,7 @@ try{
     }catch{ok=false;}
     return {id:t.id,status,ok,ms:Date.now()-start,release};
   }));
-  const history=[...(previous.history||[]),{at:checkedAt,results}].filter(x=>x.at>checkedAt-30*86400000);
+  const history=[...(previous.history||[]),{at:checkedAt,results}].filter(x=>x.at>checkedAt-48*3600000);
   const plain=gzipSync(Buffer.from(JSON.stringify({checkedAt,results,history})));
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
   const encrypted=Buffer.concat([iv,cipher.update(plain),cipher.final(),cipher.getAuthTag()]);
