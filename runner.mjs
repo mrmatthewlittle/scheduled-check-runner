@@ -36,10 +36,10 @@ try{
   const results=await Promise.all(targets.map(async t=>{
     const start=Date.now();let status=0,ok=false,release='';
     try{
-      const r=await fetch(t.url,{signal:AbortSignal.timeout(15000),headers:{'User-Agent':'Scheduled-Checks/1.0','Cache-Control':'no-cache'}});
+      const r=await fetch(t.url,{signal:AbortSignal.timeout(15000),headers:{'User-Agent':'Scheduled-Checks/1.0','Cache-Control':'no-cache',...(t.origin?{Origin:t.origin}:{})}});
       status=r.status;ok=r.ok;
       if(t.kind==='protected-api'){const d=await r.json();ok=r.status===401&&d.error?.code==='unauthorized';}
-      else if(t.kind==='api'){const d=await r.json();ok=ok&&d.status==='ok';if(/^[a-f0-9]{40}$/.test(d.release?.commit||''))release=d.release.commit;}
+      else if(t.kind==='api'){const d=await r.json();ok=ok&&d.status==='ok'&&(!t.environment||d.environment===t.environment);if(/^[a-f0-9]{40}$/.test(d.release?.commit||''))release=d.release.commit;}
       else await r.body?.cancel();
     }catch{ok=false;}
     return {id:t.id,status,ok,ms:Date.now()-start,release};
