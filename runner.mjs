@@ -1,6 +1,6 @@
 import {incidents} from './alerts.mjs';
 import {extendedProbe} from './extended.mjs';
-import {updateRollups,burnAlerts} from './service-objectives.mjs';
+import {updateRollups,burnAlerts,coverageHealth,coverageAlerts} from './service-objectives.mjs';
 import {deliverNotifications} from './notifications.mjs';
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
@@ -60,13 +60,18 @@ try{
   const history=[...(previous.history||[]),{at:checkedAt,results}].filter(x=>x.at>checkedAt-48*3600000);
   const rollups=updateRollups(previous.rollups,previous.rollups?[{at:checkedAt,results}]:history,checkedAt);
   const burn=burnAlerts({history},checkedAt,Object.fromEntries(targets.filter(t=>t.objective).map(t=>[t.id,t.objective])));
+  const quality=coverageAlerts(coverageHealth({history,rollups},targets.filter(t=>!['journey','seo','posture'].includes(t.kind)).map(t=>t.id),checkedAt),previous.coverageAlerts);
+  const qualityChanges=[
+    ...Object.keys(quality).filter(id=>!previous.coverageAlerts?.[id]).map(id=>({id,at:checkedAt,state:'open',reason:'monitoring-coverage'})),
+    ...Object.keys(previous.coverageAlerts||{}).filter(id=>!quality[id]).map(id=>({id,at:checkedAt,state:'recovered',reason:'monitoring-coverage'}))
+  ];
   const changes=incidents({history,extras}).events.filter(e=>e.at===checkedAt);
   const burnChanges=Object.entries(burn).filter(([id,level])=>previous.burn?.[id]!==level)
     .map(([id,level])=>({id,at:checkedAt,state:'burn-alert',reason:level}));
-  const events=[...changes,...burnChanges].map(e=>({...e,id:e.id,eventId:[e.id,e.at,e.state,e.reason].join(':')}));
+  const events=[...changes,...burnChanges,...qualityChanges].map(e=>({...e,id:e.id,eventId:[e.id,e.at,e.state,e.reason].join(':')}));
   // Use the event identity for retry deduplication while retaining the service ID.
   const notification=await deliverNotifications(previous.notification,events.map(e=>({...e,service:e.id,id:e.eventId})),process.env,checkedAt);
-  const plain=gzipSync(Buffer.from(JSON.stringify({checkedAt,results,history,extras,rollups,burn,notification})));
+  const plain=gzipSync(Buffer.from(JSON.stringify({checkedAt,results,history,extras,rollups,burn,coverageAlerts:quality,notification})));
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
   const encrypted=Buffer.concat([iv,cipher.update(plain),cipher.final(),cipher.getAuthTag()]);
   const name=assets[0]?.name==='snapshot-a.bin'?'snapshot-b.bin':'snapshot-a.bin';
@@ -78,5 +83,5 @@ try{
   console.log('Encrypted snapshot published.');
   const opened=changes.filter(e=>e.state==='open');
   const newBurn=Object.entries(burn).some(([id,level])=>previous.burn?.[id]!==level);
-  if(opened.length||newBurn||notification.pending.length){console.error('A monitoring incident, error-budget burn alert or notification delivery needs attention. Review the restricted operations dashboard.');process.exitCode=1;}
+  if(opened.length||newBurn||qualityChanges.some(e=>e.state==='open')||notification.pending.length){console.error('A monitoring incident, error-budget burn alert, coverage gap or notification delivery needs attention. Review the restricted operations dashboard.');process.exitCode=1;}
 }catch{console.error('Scheduled check failed. Inspect configuration and service availability.');process.exitCode=1;}

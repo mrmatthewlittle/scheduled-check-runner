@@ -72,3 +72,28 @@ export function burnAlerts(snapshot,now=Date.now(),targets=DEFAULT_TARGET){
   }
   return out;
 }
+
+// Missing observations are a monitoring fault, even when observed requests pass.
+export function coverageHealth(snapshot,ids,now=Date.now()){
+  const slot=Math.floor(now/SLOT_MS);
+  const history=(snapshot?.history||[]).filter(h=>h.at<=now&&Math.floor(h.at/SLOT_MS)>slot-12);
+  return Object.fromEntries(ids.map(id=>{
+    const rollup=snapshot?.rollups?.[id];
+    const slots=new Set();let first=rollup?rollup.firstSlot*SLOT_MS:Infinity,last=rollup?rollup.lastSlot*SLOT_MS:0;
+    for(const h of snapshot?.history||[]){
+      if(h.at>now||!h.results?.some(r=>r.id===id))continue;
+      first=Math.min(first,h.at);last=Math.max(last,h.at);
+    }
+    for(const h of history)if(h.results?.some(r=>r.id===id))slots.add(Math.floor(h.at/SLOT_MS));
+    const mature=Number.isFinite(first)&&now-first>=3600000;
+    return [id,{mature,coverage:Math.min(1,slots.size/12),lastAt:last||null,
+      stale:!last||now-last>12*60000}];
+  }));
+}
+export function coverageAlerts(health,previous={}){
+  const out={};
+  for(const [id,h] of Object.entries(health)){
+    if(h.mature&&(h.coverage<.8||h.stale||(previous[id]&&h.coverage<.9)))out[id]=true;
+  }
+  return out;
+}
