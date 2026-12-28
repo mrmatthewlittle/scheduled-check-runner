@@ -1,3 +1,5 @@
+import {incidents} from './alerts.mjs';
+import {extendedProbe} from './extended.mjs';
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 
@@ -33,7 +35,7 @@ try{
     console.log('A recent snapshot is already available.');process.exit(0);
   }
   const checkedAt=Date.now();
-  const results=await Promise.all(targets.map(async t=>{
+  const results=await Promise.all(targets.filter(t=>!["journey","seo"].includes(t.kind)).map(async t=>{
     const start=Date.now();let status=0,ok=false,release='';
     try{
       const r=await fetch(t.url,{signal:AbortSignal.timeout(15000),headers:{'User-Agent':'Scheduled-Checks/1.0','Cache-Control':'no-cache',...(t.origin?{Origin:t.origin}:{})}});
@@ -44,8 +46,17 @@ try{
     }catch{ok=false;}
     return {id:t.id,status,ok,ms:Date.now()-start,release};
   }));
+  const extras={...(previous.extras||{})};
+  for(const kind of ['journey','seo']){
+    const interval=kind==='journey'?15*60000:12*3600000;
+    if(!extras[kind]||checkedAt-extras[kind].at>=interval){
+      const values=await Promise.all(targets.filter(t=>t.kind===kind).map(extendedProbe));
+      if(values.length)extras[kind]={at:checkedAt,results:values,
+        history:[...(extras[kind]?.history||[]),{at:checkedAt,results:values}].filter(x=>x.at>checkedAt-48*3600000)};
+    }
+  }
   const history=[...(previous.history||[]),{at:checkedAt,results}].filter(x=>x.at>checkedAt-48*3600000);
-  const plain=gzipSync(Buffer.from(JSON.stringify({checkedAt,results,history})));
+  const plain=gzipSync(Buffer.from(JSON.stringify({checkedAt,results,history,extras})));
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
   const encrypted=Buffer.concat([iv,cipher.update(plain),cipher.final(),cipher.getAuthTag()]);
   const name=assets[0]?.name==='snapshot-a.bin'?'snapshot-b.bin':'snapshot-a.bin';
@@ -55,4 +66,7 @@ try{
     {method:'POST',headers:{...headers,'Content-Type':'application/octet-stream'},body:encrypted});
   if(!upload.ok)throw Error();
   console.log('Encrypted snapshot published.');
+  const before=new Set(incidents(previous).events.filter(e=>e.state==='open').map(e=>e.id+':'+e.at));
+  const changes=incidents({history,extras}).events.filter(e=>e.state==='open'&&!before.has(e.id+':'+e.at));
+  if(changes.length){console.error('A monitoring incident opened. Review the restricted operations dashboard.');process.exitCode=1;}
 }catch{console.error('Scheduled check failed. Inspect configuration and service availability.');process.exitCode=1;}
