@@ -19,3 +19,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_TARGETS: ${{ secrets.CHECK_TARGETS }}
           SNAPSHOT_KEY: ${{ secrets.SNAPSHOT_KEY }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          ALERT_WEBHOOK_SECRET: ${{ secrets.ALERT_WEBHOOK_SECRET }}

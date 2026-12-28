@@ -1,3 +1,4 @@
+import {postureProbe} from './posture.mjs';
 const day=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
 async function read(r,max=2000000){
   if(Number(r.headers.get('content-length')||0)>max)throw Error('oversized');
@@ -11,6 +12,7 @@ async function request(url,options={}){
   if(!r.ok)throw Error('HTTP '+r.status);return {r,text:await read(r)};
 }
 export async function extendedProbe(t){
+  if(t.kind==='posture')return postureProbe(t);
   const start=Date.now(),findings=[];let ok=true,status=0;
   try{
     const {r,text}=await request(t.url);status=r.status;
