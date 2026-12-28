@@ -66,7 +66,6 @@ try{
     {method:'POST',headers:{...headers,'Content-Type':'application/octet-stream'},body:encrypted});
   if(!upload.ok)throw Error();
   console.log('Encrypted snapshot published.');
-  const before=new Set(incidents(previous).events.filter(e=>e.state==='open').map(e=>e.id+':'+e.at));
-  const changes=incidents({history,extras}).events.filter(e=>e.state==='open'&&!before.has(e.id+':'+e.at));
+  const changes=incidents({history,extras}).events.filter(e=>e.state==='open'&&e.at===checkedAt);
   if(changes.length){console.error('A monitoring incident opened. Review the restricted operations dashboard.');process.exitCode=1;}
 }catch{console.error('Scheduled check failed. Inspect configuration and service availability.');process.exitCode=1;}

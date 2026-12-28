@@ -33,6 +33,19 @@ export async function extendedProbe(t){
       if(/<meta\b[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(text)||/noindex/i.test(r.headers.get('x-robots-tag')||''))findings.push('Public page is noindex');
       try{const sm=await request(t.sitemap);if(!/<(?:urlset|sitemapindex)\b/i.test(sm.text))findings.push('Invalid sitemap');}
       catch{findings.push('Sitemap unavailable');}
+      const base=new URL(t.url),links=new Set();
+      for(const match of text.matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)){
+        try{const u=new URL(match[1].replaceAll('&amp;','&'),base);
+          if(u.origin!==base.origin||u.search||!/^\/[a-z0-9/_-]*\/?$/i.test(u.pathname)||u.pathname==='/')continue;
+          if(/booking|checkout|payment|account|login|logout|manage-/i.test(u.pathname))continue;
+          links.add(u.href);if(links.size>=8)break;
+        }catch{}
+      }
+      await Promise.all([...links].map(async href=>{
+        try{const link=await fetch(href,{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{'User-Agent':'Scheduled-Checks/1.0'}});
+          if(link.status===404||link.status===410||link.status>=500)findings.push('Broken link '+new URL(href).pathname+' ('+link.status+')');
+        }catch{}
+      }));
     }
     ok=findings.length===0;
   }catch(e){ok=false;findings.push(/^HTTP \d+$/.test(e.message)?e.message:'Request or response failed');}
